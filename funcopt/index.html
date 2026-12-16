@@ -171,7 +171,7 @@ footer { color: var(--ink3); font-size: 12px; margin-top: 24px; }
 </div></div>
 <main>
   <h1>Function-optimization runs</h1>
-  <p class="sub">16 LLMs, then GLM 5.3 on its own slots · 17 functions · 4, 8, 16, 32-D · 5 seeds · 400 iterations per run</p>
+  <p class="sub">16 LLMs and GLM 5.3 side by side on reserved slots · 17 functions · 4, 8, 16, 32-D · 5 seeds · 400 iterations per run</p>
   <div id="banner"></div>
 
   <section class="hero">
@@ -316,14 +316,14 @@ function render() {
   const T = S.totals, fresh = now - S.generated < 15 * 60;
   $("dot").className = "dot " + (S.live && fresh ? "on" : S.live ? "warn" : "");
   $("livetxt").textContent = (S.live ? (fresh ? "Live" : "Delayed") : "Not running") + " · updated " + ago(S.generated);
-  $("banner").innerHTML = S.live ? "" : `<div class="banner">${T.started ? "The Slurm job is not running right now (2-day limit reached or not resubmitted). Finish times below assume it restarts now." : "Not started yet. Finish times below are a rough guess from default speeds and assume the job starts now."}</div>`;
+  $("banner").innerHTML = S.live ? "" : `<div class="banner">${T.started ? "The Slurm job is not running right now (5-day limit reached or not resubmitted). Finish times below assume it restarts now." : "Not started yet. Finish times below are a rough guess from default speeds and assume the job starts now."}</div>`;
 
   $("pct").innerHTML = `${pct(T.iters, T.iters_total).toFixed(1)}<small>%</small>`;
   $("iters").textContent = `${n0(T.iters)} of ${n0(T.iters_total)} iterations · ${T.done.toLocaleString()} of ${T.runs.toLocaleString()} runs done`;
   $("seg").innerHTML = SORDER.map(s => T[s] ? `<i title="${SLABEL[s]}: ${T[s]}" style="flex:${T[s]};background:var(--s-${s})"></i>` : "").join("");
   $("legend").innerHTML = SORDER.map(s => `<span><span class="sw" style="background:var(--s-${s})"></span>${SICON[s]} ${SLABEL[s]} <b style="color:var(--ink)">${T[s].toLocaleString()}</b></span>`).join("");
   $("eta").textContent = T.eta ? when(T.eta) : (T.done === T.runs ? "Finished" : "–");
-  $("etain").textContent = T.eta ? "in " + dur(T.eta - now) + " at current reply speeds, not counting gaps between 2-day jobs" : "";
+  $("etain").textContent = T.eta ? "in " + dur(T.eta - now) + " at current reply speeds, not counting gaps between 5-day jobs" : "";
   const inSlots = T.running + T.stale;
   $("k-run").textContent = `${inSlots} / ${S.total_slots}`;
   $("k-rate").textContent = n0(S.rate_measured ?? S.rate_now);
@@ -349,7 +349,7 @@ function renderLanes() {
         <div class="e">${left === 0 ? "Complete" : g.eta ? `<span class="muted">Finish</span> ${when(g.eta)} <span class="muted">· ${dur(g.eta - now)}</span>` : "–"}</div></div>`;
     }).join("");
     return `<div class="card lane"><div class="lane-h"><h2>${POOLS[p]}</h2><span class="pill">${slots} slots</span>
-      <span class="pill">${p === "o" ? "4-D → 8-D → 16-D → 32-D" : "own slots · takes all 300 when the 16 LLMs are done"}</span></div>
+      <span class="pill">${p === "o" ? "4-D → 8-D → 16-D → 32-D" : "reserved slots · takes over the 16 LLMs’ slots once they have no runs left"}</span></div>
       <div class="stages">${stages}</div></div>`;
   }).join("");
 }
