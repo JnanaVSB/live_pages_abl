@@ -86,6 +86,11 @@ h2 { font-size: 15px; margin: 0; letter-spacing: -.005em; }
 .stage .bar { margin: 10px 0 8px; }
 .stage .n { font-size: 12px; color: var(--ink2); }
 .stage .e { font-size: 12.5px; margin-top: 4px; }
+.catrow { margin-top: 8px; }
+.catrow .cl { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; margin-bottom: 3px; }
+.catrow .bar { height: 4px; }
+.catrow .ce { font-size: 11px; margin-top: 2px; }
+.lane-h { flex-wrap: wrap; }
 
 .sec { margin-bottom: 16px; }
 details.sec > summary, details.box > summary { list-style: none; cursor: pointer; padding: 16px 20px;
@@ -171,7 +176,7 @@ footer { color: var(--ink3); font-size: 12px; margin-top: 24px; }
 </div></div>
 <main>
   <h1>Function-optimization runs</h1>
-  <p class="sub">16 LLMs and GLM 5.3 side by side on reserved slots · 17 functions · 4, 8, 16, 32-D · 5 seeds · 400 iterations per run</p>
+  <p class="sub">24 LLMs on dimension lanes (21 LLMs · GLM 5.3, 5.2, 5.3 Flash) · 10 priority functions and 19 priority LLMs first · 17 functions · 4, 8, 16, 32-D · 5 seeds · 400 iterations per run</p>
   <div id="banner"></div>
 
   <section class="hero">
@@ -187,6 +192,7 @@ footer { color: var(--ink3); font-size: 12px; margin-top: 24px; }
         <div class="cap">Estimated finish, everything</div>
         <div class="when" id="eta">–</div>
         <div class="cap" id="etain"></div>
+        <div class="cap" id="prioeta" style="margin-top:8px"></div>
       </div>
       <div class="kpis">
         <div class="kpi"><div class="v" id="k-run">–</div><div class="k">runs in slots</div></div>
@@ -252,16 +258,21 @@ const NAMES = {
   laguna_s_2_1: "Laguna S 2.1", llama4_maverick_17b: "Llama 4 Maverick 17B", llama4_scout_17b: "Llama 4 Scout 17B",
   mimo_v2_6_flash: "MiMo V2.6 Flash", muse_glimmer_30b: "Muse Glimmer 30B", muse_spark_open: "Muse Spark Open",
   qwen3_235b_a22b_instruct_2507: "Qwen3 235B-A22B Instruct", qwen3_30b_a3b_thinking_2507: "Qwen3 30B-A3B Thinking",
-  qwen3_coder_next: "Qwen3 Coder Next",
+  qwen3_coder_next: "Qwen3 Coder Next", beam_1_0: "Beam 1.0", qwen3_235b_a22b_thinking_2507: "Qwen3 235B-A22B Thinking",
+  olmo3_32b_think: "OLMo 3 32B Think", olmo3_32b_instruct: "OLMo 3 32B Instruct", qwen3_30b_a3b_instruct_2507: "Qwen3 30B-A3B Instruct",
+  deepseek_v4_1_flash: "DeepSeek V4.1 Flash", kimi_k2_7_code: "Kimi K2.7 Code",
 };
-const POOLS = { o: "16 LLMs", g: "GLM 5.3" };
+const POOLS = { A: "21 LLMs", G: "GLM models" };
+const CATS = { p: "Priority LLMs × priority functions", l: "Low-priority LLMs × priority functions", f: "Lower-priority functions" };
+const CSHORT = { p: "priority", l: "low LLM", f: "lower fn" };
+const PHASE = { priority: "Priority phase", low: "Lower-priority phase", "old queues": "Old queues (before the switch)" };
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const nm = m => NAMES[m] || m;
 const fnName = f => f.replace(/_/g, " ");
 
 let S = null, R = [], now = Date.now() / 1000;
-let filt = { q: "", st: new Set() }, pool = "o";
+let filt = { q: "", st: new Set() }, pool = "A";
 const open = new Set(JSON.parse(localStorage.getItem("fo-open") || "[]"));
 
 // ------------------------------------------------------------------ formatting
@@ -300,14 +311,14 @@ async function load() {
   } catch (e) { $("livetxt").textContent = "could not load status.json"; return; }
   now = Date.now() / 1000;
   R = S.runs.map(x => ({ pool: x[0], m: S.models[x[1]], d: x[2], f: S.fns[x[3]], seed: x[4], st: STATES[x[5]], it: x[6],
-    spi: x[7], best: x[8], upd: x[9], fin: x[10], rs: x[11] }));
+    spi: x[7], best: x[8], upd: x[9], fin: x[10], rs: x[11], cat: x[12] }));
   render();
 }
 
 function matches(r) {
   if (filt.st.size && !filt.st.has(r.st)) return false;
   if (!filt.q) return true;
-  const hay = `${r.m} ${nm(r.m)} ${r.f} ${fnName(r.f)} ${r.d}d ${r.d}-d s${r.seed} ${POOLS[r.pool]}`.toLowerCase();
+  const hay = `${r.m} ${nm(r.m)} ${r.f} ${fnName(r.f)} ${r.d}d ${r.d}-d s${r.seed} ${POOLS[r.pool]} ${CSHORT[r.cat]}`.toLowerCase();
   return filt.q.split(/\s+/).every(w => hay.includes(w));
 }
 
@@ -326,6 +337,9 @@ function render() {
   $("etain").textContent = T.eta ? "in " + dur(T.eta - now) + " at current reply speeds, not counting gaps between 5-day jobs" : "";
   const inSlots = T.running + T.stale;
   $("k-run").textContent = `${inSlots} / ${S.total_slots}`;
+  const P = S.priority;
+  $("prioeta").innerHTML = P.done + P.failed >= P.runs ? "✓ All priority work done" :
+    `<b style="color:var(--ink)">Priority work</b> (10 priority functions, all LLMs): ${P.done.toLocaleString()} / ${P.runs.toLocaleString()} runs done${P.eta ? ` · finish ${when(P.eta)}` : ""}`;
   $("k-rate").textContent = n0(S.rate_measured ?? S.rate_now);
   const sp = R.filter(r => (r.st === "running" || r.st === "stale") && r.spi).map(r => r.spi).sort((a, b) => a - b);
   $("k-spi").textContent = sp.length ? sp[sp.length >> 1].toFixed(1) + "s" : "–";
@@ -335,21 +349,31 @@ function render() {
 }
 
 function renderLanes() {
-  $("lanes").innerHTML = ["o", "g"].map(p => {
-    const gs = S.groups.filter(g => g.pool[0] === p);
-    const slots = S.slots[p === "o" ? "others" : "glm"];
-    const stages = gs.map(g => {
-      const left = g.runs - g.done - g.failed;
-      const cls = left === 0 ? "done" : (g.running || g.stale) ? "active" : "";
-      const tag = left === 0 ? "✓ Done" : (g.running || g.stale) ? "▶ Active" : g.started ? "❚❚ Paused" : "Waiting";
-      const parts = [["done", g.done * S.iters_per_run], ["running", g.iters - g.done * S.iters_per_run]];
-      return `<div class="stage ${cls}"><div class="d">${g.dim}-D <span class="tag">${tag}</span></div>
-        ${bar(parts, g.runs * S.iters_per_run)}
-        <div class="n">${g.done} / ${g.runs} runs done${g.running + g.stale ? ` · ${g.running + g.stale} running` : ""}${g.failed ? ` · <span class="warnc">${g.failed} failed</span>` : ""}</div>
-        <div class="e">${left === 0 ? "Complete" : g.eta ? `<span class="muted">Finish</span> ${when(g.eta)} <span class="muted">· ${dur(g.eta - now)}</span>` : "–"}</div></div>`;
+  const caps = S.caps || {};
+  $("lanes").innerHTML = ["A", "G"].map(side => {
+    const ls = S.lanes.filter(l => l.side === side);
+    const sd = S.sides[side];
+    const stages = ls.map(l => {
+      const left = l.runs - l.done - l.failed, inSlot = l.running + l.stale;
+      const cls = left === 0 ? "done" : inSlot ? "active" : "";
+      const tag = left === 0 ? "✓ Done" : inSlot ? (S.phase === "old queues" ? `▶ ${inSlot} running` : `▶ ${inSlot} / ${l.base}`) : l.started ? "❚❚ Paused" : "Waiting";
+      const cats = ["p", "l", "f"].filter(k => l.cats[k]).map(k => {
+        const c = l.cats[k], cleft = c.runs - c.done - c.failed;
+        return `<div class="catrow"><div class="cl"><span>${CATS[k]}</span><span class="muted">${c.done}/${c.runs}</span></div>
+          ${bar([["done", c.done * S.iters_per_run], ["running", c.iters - c.done * S.iters_per_run]], c.runs * S.iters_per_run)}
+          <div class="ce muted">${cleft === 0 ? "✓ complete" : c.eta ? "finish " + when(c.eta) : "–"}</div></div>`;
+      }).join("");
+      return `<div class="stage ${cls}"><div class="d">${l.dim}-D <span class="tag" title="runs in slots / lane share">${tag}</span></div>
+        ${bar([["done", l.done * S.iters_per_run], ["running", l.iters - l.done * S.iters_per_run]], l.runs * S.iters_per_run)}
+        <div class="n">${l.done} / ${l.runs} runs done${l.failed ? ` · <span class="warnc">${l.failed} failed</span>` : ""}</div>
+        ${cats}
+        <div class="e">${left === 0 ? "Complete" : l.eta ? `<span class="muted">Lane finish</span> ${when(l.eta)}` : "–"}</div></div>`;
     }).join("");
-    return `<div class="card lane"><div class="lane-h"><h2>${POOLS[p]}</h2><span class="pill">${slots} slots</span>
-      <span class="pill">${p === "o" ? "4-D → 8-D → 16-D → 32-D" : "reserved slots · takes over the 16 LLMs’ slots once they have no runs left"}</span></div>
+    const share = side === "A" ? "4 lanes × 50" : "4 lanes × 25";
+    return `<div class="card lane"><div class="lane-h"><h2>${POOLS[side]}</h2><span class="pill">${share} slots</span>
+      ${caps[side] != null ? `<span class="pill">now up to ${caps[side]}</span>` : ""}
+      ${S.phase ? `<span class="pill">${PHASE[S.phase] || S.phase}</span>` : ""}
+      <span class="grow"></span><span class="cap">${sd.done.toLocaleString()} / ${sd.runs.toLocaleString()} runs done${sd.eta ? " · finish " + when(sd.eta) : ""}</span></div>
       <div class="stages">${stages}</div></div>`;
   }).join("");
 }
@@ -365,16 +389,16 @@ function renderChips() {
 let sortKey = "fin", sortDir = 1;
 function renderRunning() {
   let rs = R.filter(r => (r.st === "running" || r.st === "stale") && matches(r));
-  const key = { m: r => nm(r.m), d: r => r.d, f: r => r.f, it: r => r.it, spi: r => r.spi ?? 1e9, fin: r => r.fin ?? 1e12, upd: r => -(r.upd ?? 0) }[sortKey];
+  const key = { m: r => nm(r.m), d: r => r.d, f: r => r.f, c: r => r.cat, it: r => r.it, spi: r => r.spi ?? 1e9, fin: r => r.fin ?? 1e12, upd: r => -(r.upd ?? 0) }[sortKey];
   rs.sort((a, b) => (key(a) > key(b) ? 1 : key(a) < key(b) ? -1 : 0) * sortDir);
   $("c-running").textContent = `${rs.length} run${rs.length === 1 ? "" : "s"}`;
   const th = (k, t, r) => `<th class="sort ${r ? "r" : ""}" data-k="${k}">${t}${sortKey === k ? (sortDir > 0 ? " ↑" : " ↓") : ""}</th>`;
-  const head = `<thead><tr>${th("m", "Model")}${th("d", "Dim")}${th("f", "Function")}<th>Seed</th>${th("it", "Progress")}${th("spi", "s / it", 1)}${th("fin", "Finish", 1)}${th("upd", "Last iteration", 1)}</tr></thead>`;
-  const body = rs.slice(0, 400).map(r => `<tr><td>${esc(nm(r.m))}</td><td>${r.d}-D</td><td>${esc(fnName(r.f))}</td><td>${r.seed}</td>
+  const head = `<thead><tr>${th("m", "Model")}${th("d", "Dim")}${th("f", "Function")}<th>Seed</th>${th("c", "Work")}${th("it", "Progress")}${th("spi", "s / it", 1)}${th("fin", "Finish", 1)}${th("upd", "Last iteration", 1)}</tr></thead>`;
+  const body = rs.slice(0, 400).map(r => `<tr><td>${esc(nm(r.m))}</td><td>${r.d}-D</td><td>${esc(fnName(r.f))}</td><td>${r.seed}</td><td class="muted">${CSHORT[r.cat] || ""}</td>
     <td><div class="prog">${bar([[r.st, r.it]], S.iters_per_run)}<span>${r.it}/${S.iters_per_run}</span></div></td>
     <td class="r">${r.spi ?? "–"}</td><td class="r">${r.fin ? dur(r.fin - now) : "–"}</td>
     <td class="r ${r.st === "stale" ? "warnc" : "muted"}">${r.st === "stale" ? "! " : ""}${ago(r.upd)}</td></tr>`).join("");
-  $("t-running").innerHTML = head + `<tbody>${body || `<tr><td colspan="8" class="muted" style="padding:18px">Nothing running${filt.q || filt.st.size ? " matches the filter" : ""}.</td></tr>`}</tbody>`;
+  $("t-running").innerHTML = head + `<tbody>${body || `<tr><td colspan="9" class="muted" style="padding:18px">Nothing running${filt.q || filt.st.size ? " matches the filter" : ""}.</td></tr>`}</tbody>`;
   $("t-running").querySelectorAll("th.sort").forEach(h => h.onclick = () => {
     sortKey === h.dataset.k ? sortDir *= -1 : (sortKey = h.dataset.k, sortDir = 1); renderRunning();
   });
@@ -387,13 +411,13 @@ function summaryLine(rs) {
     .filter(([s]) => c[s]).map(([s, t]) => `<span class="st"><span class="sw" style="background:var(--s-${s})"></span>${c[s]} ${t}</span>`).join(" &nbsp;") || `<span class="muted">queued</span>`;
 }
 function renderExplore() {
-  $("pooltabs").innerHTML = ["o", "g"].map(p => `<button role="tab" aria-selected="${pool === p}" data-p="${p}">${POOLS[p]}</button>`).join("");
+  $("pooltabs").innerHTML = ["A", "G"].map(p => `<button role="tab" aria-selected="${pool === p}" data-p="${p}">${POOLS[p]}</button>`).join("");
   $("pooltabs").querySelectorAll("button").forEach(b => b.onclick = () => { pool = b.dataset.p; renderExplore(); });
   const rs = R.filter(r => r.pool === pool && matches(r));
   const speed = {}; for (const s of S.speed) speed[s.model + "|" + s.dim] = s;
   const html = S.dims.map(d => {
     const dr = rs.filter(r => r.d === d); if (!dr.length) return "";
-    const g = S.groups.find(g => g.pool[0] === pool && g.dim === d);
+    const g = S.lanes.find(l => l.side === pool && l.dim === d);
     const key = `${pool}|${d}`;
     const models = S.models.filter(m => dr.some(r => r.m === m));
     const inner = models.map(m => {
@@ -401,7 +425,7 @@ function renderExplore() {
       const fin = Math.max(...mr.map(r => r.fin || 0));
       const doneAll = mr.every(r => r.st === "done");
       return `<details class="box" data-k="${k2}" ${open.has(k2) ? "open" : ""}><summary><div class="ms">${CHEV}
-        <span class="nm">${esc(nm(m))}</span>${iterBar(mr)}
+        <span class="nm">${esc(nm(m))}${S.priority_llms.includes(m) ? "" : ' <span class="pill">low priority</span>'}</span>${iterBar(mr)}
         <span class="sm hide-s">${mr.filter(r => r.st === "done").length} / ${mr.length} done</span>
         <span class="sm hide-s" title="seconds per iteration${sp && sp.est ? " (estimated)" : ""}">${sp ? (sp.est ? "<i>~" + sp.spi + "s</i>" : sp.spi + "s") : "–"}/it</span>
         <span class="sm">${doneAll ? "✓ complete" : fin ? when(fin) : "–"}</span></div></summary>
@@ -430,7 +454,7 @@ function fnGrid(mr) {
   const fns = S.fns.filter(f => mr.some(r => r.f === f));
   let h = `<div class="fgrid"><span class="h">Function</span>${[0, 1, 2, 3, 4].map(s => `<span class="h">Seed ${s}</span>`).join("")}`;
   for (const f of fns) {
-    h += `<span>${esc(fnName(f))}</span>`;
+    h += `<span>${esc(fnName(f))}${S.priority_fns.includes(f) ? ' <span class="pill" title="one of the 10 priority functions">priority</span>' : ""}</span>`;
     for (let s = 0; s < 5; s++) {
       const r = mr.find(r => r.f === f && r.seed === s);
       if (!r) { h += `<span></span>`; continue; }
@@ -463,7 +487,7 @@ function renderSpeed() {
     return `<td class="cell ${s.est ? "est" : ""}" style="background:var(${ramp[k]});color:${k >= 4 ? "#ffffff" : "#191919"}"
       title="${esc(nm(s.model))}, ${s.dim}-D: ${s.spi}s per iteration${s.est ? " (estimated)" : ` (median of ${s.n} runs)`}">${s.est ? "~" : ""}${s.spi}</td>`;
   };
-  const models = [...S.models.filter(m => m !== "glm_5_3"), ...S.models.filter(m => m === "glm_5_3")];
+  const models = S.models;                                     // priority order, GLM 5.3 first
   $("t-speed").innerHTML = `<thead><tr><th>Model</th>${S.dims.map(d => `<th style="text-align:center">${d}-D</th>`).join("")}</tr></thead><tbody>` +
     models.map(m => `<tr><td class="m">${esc(nm(m))}</td>${S.dims.map(d => cell(sp[m + "|" + d])).join("")}</tr>`).join("") + "</tbody>";
 }
