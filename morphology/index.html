@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot descriptions live</title>
+<style>
+:root { color-scheme:light; --bg:#fff; --ink:#191919; --muted:#666; --line:#e4e4e4; --other:#b9b9b9; --accent:#257de0;
+  --pos:#257de0; --neg:#ec4647; --mid:#efefef; }
+@media (prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#191919; --ink:#efefef; --muted:#9c9c9c; --line:#333;
+  --other:#5c5c5c; --accent:#338ced; --pos:#338ced; --neg:#eb6263; --mid:#383838; } }
+body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+main { max-width:1240px; margin:0 auto; padding:22px 16px 60px; }
+h1 { font-size:22px; margin:0 0 2px; } h2 { font-size:17px; margin:34px 0 2px; } h3 { font-size:14px; margin:0 0 4px; }
+.note { color:var(--muted); margin:0 0 12px; max-width:85ch; }
+nav { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; }
+nav a { padding:5px 12px; border:1px solid var(--line); border-radius:6px; color:var(--ink); text-decoration:none; }
+nav a[aria-current] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+.wrap { overflow-x:auto; } .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr)); gap:22px 28px; }
+svg { width:100%; height:auto; display:block; } svg text { font-size:11px; fill:var(--muted); } svg text.k { fill:var(--ink); }
+table { border-collapse:separate; border-spacing:2px; font-variant-numeric:tabular-nums; }
+th { font-weight:600; font-size:12px; padding:3px 2px; text-align:center; } th.r { text-align:left; white-space:nowrap; }
+th.r { padding-right:8px; } td.c { min-width:54px; padding:5px 2px; text-align:center; border-radius:4px; font-size:12px; line-height:1.25; }
+td.c small { display:block; color:inherit; opacity:.8; font-size:10.5px; white-space:nowrap; } td.c:focus, td.c:hover { outline:2px solid var(--ink); }
+table.data { border-collapse:collapse; width:100%; } table.data td, table.data th { border-bottom:1px solid var(--line); padding:5px 9px; text-align:right; white-space:nowrap; font-size:13px; }
+table.data td:first-child, table.data th:first-child { text-align:left; }
+#tip { position:fixed; pointer-events:none; display:none; background:var(--bg); border:1px solid var(--muted); border-radius:6px; padding:7px 10px; font-size:12px; z-index:9; max-width:320px; box-shadow:0 2px 10px #0003; }
+#tip b { font-variant-numeric:tabular-nums; } #tip div { white-space:nowrap; }
+.key { display:inline-block; width:16px; height:0; border-top:3px solid; margin:0 5px 3px 0; vertical-align:middle; }
+</style></head><body><main>
+<h1>Go2 robot descriptions</h1><div class="note" id="status">Loading…</div>
+<nav id="nav"></nav><div id="view"></div></main><div id="tip" role="status"></div>
+<script>
+"use strict";
+let D, R;
+const $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg";
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === "class" ? e.className = v : k === "style" ? e.style.cssText = v : e.setAttribute(k, v);
+  e.append(...kids); return e; };
+const S = (parent, tag, attrs, text) => { const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text != null) e.textContent = text; parent.append(e); return e; };
+const has = v => v !== null && v !== undefined;
+const fmt = v => !has(v) ? "–" : Math.abs(v) >= 1000 ? (v / 1000).toFixed(Math.abs(v) >= 1e5 ? 0 : 1) + "k" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+const sign = v => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v));
+const pval = p => !has(p) ? "–" : p < .001 ? "<0.001" : p.toFixed(3);
+const row = (t, m, f) => R.get(t + "|" + m + "|" + f) || {};
+const short = m => m.split("-")[0];
+const label = f => f === D.original ? f + " (original)" : f;
+
+const tip = $("tip");
+function showTip(ev, title, lines) {
+  tip.replaceChildren(el("div", {style: "color:var(--muted)"}, title), ...lines.map(([value, name, color]) => {
+    const d = el("div"); if (color) d.append(el("span", {class: "key", style: "border-color:" + color}));
+    d.append(el("b", {}, value), " " + name); return d; }));
+  tip.style.display = "block";
+  const box = ev.target.getBoundingClientRect(), x = ev.clientX || box.right, y = ev.clientY || box.top;
+  tip.style.left = Math.max(4, Math.min(x + 14, innerWidth - tip.offsetWidth - 8)) + "px";
+  tip.style.top = Math.max(4, Math.min(y + 14, innerHeight - tip.offsetHeight - 8)) + "px";
+}
+const hideTip = () => tip.style.display = "none";
+function hover(e, title, lines) {
+  e.setAttribute("tabindex", "0"); e.setAttribute("aria-label", title + ": " + lines.map(l => l[0] + " " + l[1]).join(", "));
+  for (const n of ["pointermove", "focus"]) e.addEventListener(n, ev => showTip(ev, title, lines));
+  for (const n of ["pointerleave", "blur"]) e.addEventListener(n, hideTip);
+}
+function ticks(lo, hi, n = 5) {
+  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find(s => s * p >= raw) * p, out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6; v += step) out.push(Math.abs(v) < step * 1e-6 ? 0 : v);
+  return out;
+}
+const tickText = v => Math.abs(v) >= 1000 ? v / 1000 + "k" : String(+v.toPrecision(4));
+// Move labels apart vertically: items {y}, at least `gap` between them, inside [lo, hi].
+function spread(items, gap, lo, hi) {
+  items.sort((a, b) => a.y - b.y); let last = lo - gap;
+  for (const i of items) last = i.ly = Math.max(i.y, last + gap);
+  let next = hi + gap; for (const i of [...items].reverse()) next = i.ly = Math.min(i.ly, next - gap);
+}
+const section = (title, note, ...kids) => { const s = el("section", {}, el("h2", {}, title), el("p", {class: "note"}, note)); s.append(...kids); return s; };
+const empty = () => el("p", {class: "note"}, "No results yet.");
+function panels(task, draw) {
+  const g = el("div", {class: "grid"});
+  for (const m of D.models) {
+    const k = D.common[task + " " + m], rows = D.formats.map(f => ({f, ...row(task, m, f)})).filter(r => has(r.mean));
+    const box = el("div", {}, el("h3", {}, m + (rows.length ? ` · iteration ${k}` : "")));
+    box.append(rows.length ? draw(rows, k, m) : empty()); g.append(box);
+  }
+  return g;
+}
+
+function heat(cell) {
+  const t = el("table"), h1 = el("tr", {}, el("th")), h2 = el("tr", {}, el("th"));
+  for (const task of D.tasks) { h1.append(el("th", {colspan: D.models.length, class: "gap"}, task));
+    D.models.forEach((m, i) => h2.append(el("th", {class: i ? "" : "gap"}, short(m)))); }
+  t.append(h1, h2);
+  for (const f of D.formats) { const tr = el("tr", {}, el("th", {class: "r"}, label(f)));
+    for (const task of D.tasks) D.models.forEach(m => { const td = el("td", {class: "c"}); cell(td, task, m, f, row(task, m, f)); tr.append(td); });
+    t.append(tr); }
+  return el("div", {class: "wrap"}, t);
+}
+
+function overview() {
+  const progress = heat((td, t, m, f, r) => {
+    if (!r.started) { td.append("–"); td.style.color = "var(--muted)"; return; }
+    const share = r.total / (D.runs * D.iters), [a, b] = r.iterations;
+    td.style.background = `color-mix(in srgb, var(--accent) ${Math.round(8 + 47 * share)}%, var(--bg))`;
+    td.append(`${r.done}/${D.runs}`, el("small", {}, r.stopped ? `⚠ ${r.stopped} stopped` : a === b ? `it ${a}` : `it ${a}–${b}`));
+    hover(td, `${t}, ${m}, ${f}`, [[`${r.done}/${D.runs}`, "runs finished"], [r.started, "runs started"], [`${a}–${b}`, "iterations, slowest to furthest run"],
+      [Math.round(100 * share) + "%", "of all iterations done"], [r.stopped, `stopped (nothing written for ${D.stopped_h} h)`]]);
+  });
+  const scale = {}; for (const r of D.rows) if (has(r.diff)) scale[r.task] = Math.max(scale[r.task] || 0, Math.abs(r.diff));
+  const wins = heat((td, t, m, f, r) => {
+    if (f === D.original && has(r.mean)) { td.append(fmt(r.mean)); td.style.color = "var(--muted)"; hover(td, `${t}, ${m}, ${f}`, [[fmt(r.mean), "mean best reward"], [r.best.length, "runs"]]); return; }
+    if (!has(r.diff)) { td.append("–"); td.style.color = "var(--muted)"; return; }
+    td.style.background = `color-mix(in srgb, var(${r.diff < 0 ? "--neg" : "--pos"}) ${Math.round(60 * Math.abs(r.diff) / (scale[t] || 1))}%, var(--mid))`;
+    td.append(sign(r.diff) + (has(r.p) && r.p < .05 ? " *" : ""));
+    hover(td, `${t}, ${m}, ${f}`, [[sign(r.diff), "against the original"], [fmt(r.mean), "mean best reward"], [r.best.length, "runs"], [pval(r.p), "p"], [D.common[t + " " + m], "iterations compared"]]);
+  });
+  return [
+    section("Progress", `Runs finished out of ${D.runs}, and the iterations of the slowest to the furthest run. Darker: more of the planned iterations are done.`, progress),
+    section("Which description wins", "Mean best reward minus that of the original text. Blue is better, red is worse. Colour strength is relative to the largest difference in the same task, since reward sizes differ between tasks. The top row is the original's own mean. * means p < 0.05 (Welch's t-test, not corrected for the number of comparisons).", wins),
+    section("Average rank", "Each dot is one task and model, ranked by mean best reward; 1 is best. The bar is the average. Only tasks and models where every description has results count.", ranks()),
+  ];
+}
+function ranks() {
+  const rows = Object.entries(D.ranks).filter(([, v]) => v.length).map(([f, v]) => ({f, v, mean: v.reduce((s, x) => s + x[2], 0) / v.length})).sort((a, b) => a.mean - b.mean);
+  if (!rows.length) return empty();
+  const n = rows.length, W = 900, L = 185, Rr = 60, H = n * 28 + 34, x = v => L + (v - 1) / (n - 1) * (W - L - Rr), s = document.createElementNS(NS, "svg");
+  s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  for (let v = 1; v <= n; v++) { S(s, "line", {x1: x(v), x2: x(v), y1: 4, y2: H - 26, stroke: "var(--line)"}); S(s, "text", {x: x(v), y: H - 10, "text-anchor": "middle"}, v); }
+  rows.forEach((r, i) => { const y = 18 + i * 28, color = r.f === D.original ? "var(--ink)" : "var(--accent)", stack = {};
+    S(s, "text", {x: L - 14, y: y + 4, "text-anchor": "end", class: "k"}, label(r.f));
+    for (const [t, m, rank] of r.v) { const c = stack[rank] = (stack[rank] || 0) + 1, dy = (c % 2 ? -1 : 1) * Math.floor(c / 2) * 3.5;
+      S(s, "circle", {cx: x(rank), cy: y + dy, r: 4, fill: color, "fill-opacity": .35}); hover(S(s, "circle", {cx: x(rank), cy: y + dy, r: 9, fill: "transparent"}), r.f, [[rank, `rank in ${t}, ${m}`]]); }
+    S(s, "rect", {x: x(r.mean) - 2, y: y - 10, width: 4, height: 20, rx: 2, fill: color, stroke: "var(--bg)"});
+    S(s, "text", {x: W - 6, y: y + 4, "text-anchor": "end", class: "k"}, r.mean.toFixed(1)); });
+  return el("div", {style: "max-width:900px"}, s);
+}
+
+function curves(rows, k, m) {
+  const W = 560, H = 300, L = 44, Rr = 142, T = 8, B = 34, top = new Set(rows.filter(r => r.f !== D.original).sort((a, b) => b.mean - a.mean).slice(0, 3).map(r => r.f));
+  const vals = rows.flatMap(r => r.curve.filter(has)).sort((a, b) => a - b); let lo = vals[Math.floor(vals.length * .02)], hi = vals.at(-1); const pad = (hi - lo || 1) * .05; lo -= pad; hi += pad;
+  const x = i => L + (k > 1 ? (i - 1) / (k - 1) : .5) * (W - L - Rr), y = v => T + (hi - Math.max(v, lo)) / (hi - lo) * (H - T - B), s = document.createElementNS(NS, "svg");
+  s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  for (const v of ticks(lo, hi)) { S(s, "line", {x1: L, x2: W - Rr, y1: y(v), y2: y(v), stroke: "var(--line)"}); S(s, "text", {x: L - 6, y: y(v) + 4, "text-anchor": "end"}, tickText(v)); }
+  for (const v of ticks(1, k).filter(v => v >= 1 && v <= k && Number.isInteger(v))) S(s, "text", {x: x(v), y: H - 18, "text-anchor": "middle"}, v);
+  S(s, "text", {x: (L + W - Rr) / 2, y: H - 3, "text-anchor": "middle"}, "iteration");
+  const color = f => f === D.original ? "var(--ink)" : top.has(f) ? "var(--accent)" : "var(--other)", weight = f => f === D.original || top.has(f) ? 2 : 1, ends = [];
+  for (const r of [...rows].sort((a, b) => weight(a.f) - weight(b.f))) {
+    let d = "", pen = false; r.curve.forEach((v, i) => { if (has(v)) { d += (pen ? "L" : "M") + x(i + 1).toFixed(1) + " " + y(v).toFixed(1); pen = true; } else pen = false; });
+    S(s, "path", {d, fill: "none", stroke: color(r.f), "stroke-width": weight(r.f), "stroke-linejoin": "round"});
+    if (k === 1) S(s, "circle", {cx: x(1), cy: y(r.mean), r: 4, fill: color(r.f)});
+    if (weight(r.f) === 2) ends.push({y: y(r.curve.at(-1)), f: r.f});
+  }
+  spread(ends, 14, T + 6, H - B);
+  for (const e of ends) { S(s, "line", {x1: x(k) + 3, x2: W - Rr + 14, y1: e.y, y2: e.ly, stroke: color(e.f)}); S(s, "text", {x: W - Rr + 18, y: e.ly + 4, class: "k"}, e.f); }
+  const cross = S(s, "line", {y1: T, y2: H - B, stroke: "var(--muted)", visibility: "hidden"}), hit = S(s, "rect", {x: L - 5, y: T, width: W - L - Rr + 10, height: H - T - B, fill: "transparent"});
+  hit.addEventListener("pointermove", ev => { const b = s.getBoundingClientRect(), px = (ev.clientX - b.left) / b.width * W, i = Math.max(1, Math.min(k, Math.round(1 + (px - L) / (W - L - Rr) * (k - 1))));
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    showTip(ev, `${m}, iteration ${i}`, rows.filter(r => has(r.curve[i - 1])).sort((a, b) => b.curve[i - 1] - a.curve[i - 1]).map(r => [fmt(r.curve[i - 1]), r.f, color(r.f)])); });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+  return s;
+}
+// One row per description: a dot for each run, the mean and a line of one standard deviation to each side.
+function dots(rows, get, unit) {
+  const data = rows.map(r => { const v = get(r), mean = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    return {f: r.f, v, mean, sd: v.length > 1 ? Math.sqrt(v.reduce((s, a) => s + (a - mean) ** 2, 0) / (v.length - 1)) : 0}; }).filter(r => r.v.length);
+  if (!data.length) return empty();
+  const W = 560, L = 170, Rr = 50, H = data.length * 24 + 40, all = data.flatMap(r => [...r.v, r.mean - r.sd, r.mean + r.sd]); let lo = Math.min(...all), hi = Math.max(...all); const pad = (hi - lo || 1) * .04; lo -= pad; hi += pad;
+  const x = v => L + (v - lo) / (hi - lo) * (W - L - Rr), s = document.createElementNS(NS, "svg"), orig = data.find(r => r.f === D.original); s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  for (const v of ticks(lo, hi)) { S(s, "line", {x1: x(v), x2: x(v), y1: 2, y2: H - 34, stroke: "var(--line)"}); S(s, "text", {x: x(v), y: H - 20, "text-anchor": "middle"}, tickText(v)); }
+  S(s, "text", {x: (L + W - Rr) / 2, y: H - 4, "text-anchor": "middle"}, unit);
+  if (orig) S(s, "line", {x1: x(orig.mean), x2: x(orig.mean), y1: 2, y2: H - 34, stroke: "var(--ink)", "stroke-dasharray": "3 3"});
+  data.forEach((r, i) => { const y = 14 + i * 24, color = r.f === D.original ? "var(--ink)" : "var(--accent)";
+    S(s, "text", {x: L - 8, y: y + 4, "text-anchor": "end", class: "k"}, label(r.f)); S(s, "line", {x1: x(r.mean - r.sd), x2: x(r.mean + r.sd), y1: y, y2: y, stroke: color, "stroke-width": 2});
+    r.v.forEach((v, j) => S(s, "circle", {cx: x(v), cy: y + (j % 3 - 1) * 3, r: 4, fill: color, "fill-opacity": .35}));
+    S(s, "rect", {x: x(r.mean) - 2, y: y - 9, width: 4, height: 18, rx: 2, fill: color, stroke: "var(--bg)"}); S(s, "text", {x: W - 4, y: y + 4, "text-anchor": "end", class: "k"}, fmt(r.mean));
+    hover(S(s, "rect", {x: L, y: y - 12, width: W - L, height: 24, fill: "transparent"}), r.f, [[fmt(r.mean) + " ± " + fmt(r.sd), "mean and std"], [`${fmt(Math.min(...r.v))} to ${fmt(Math.max(...r.v))}`, "range"], [r.v.length, "runs"]]); });
+  return s;
+}
+function bars(rows, get, note) {
+  const W = 560, L = 170, Rr = 50, H = rows.length * 24 + 24, s = document.createElementNS(NS, "svg"), x = v => L + v / 100 * (W - L - Rr); s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  for (const v of [0, 25, 50, 75, 100]) { S(s, "line", {x1: x(v), x2: x(v), y1: 2, y2: H - 18, stroke: "var(--line)"}); S(s, "text", {x: x(v), y: H - 4, "text-anchor": "middle"}, v + "%"); }
+  rows.forEach((r, i) => { const y = 14 + i * 24, v = get(r); S(s, "text", {x: L - 8, y: y + 4, "text-anchor": "end", class: "k"}, label(r.f)); if (!has(v)) return;
+    const w = x(v) - L, c = Math.min(4, w); S(s, "path", {d: `M${L} ${y - 7}h${w - c}q${c} 0 ${c} ${c}v${14 - 2 * c}q0 ${c} ${-c} ${c}h${c - w}z`, fill: r.f === D.original ? "var(--ink)" : "var(--accent)"});
+    S(s, "text", {x: x(v) + 6, y: y + 4, class: "k"}, v.toFixed(v && v < 10 ? 1 : 0) + "%"); hover(S(s, "rect", {x: L, y: y - 12, width: W - L, height: 24, fill: "transparent"}), r.f, [[v.toFixed(1) + "%", note], [r.used, "runs"]]); });
+  return s;
+}
+function scatter(rows) {
+  rows = rows.filter(r => r.prompt); if (!rows.length) return empty();
+  const W = 560, H = 310, L = 44, Rr = 20, T = 12, B = 36, ps = rows.map(r => Math.log10(r.prompt)), ms = rows.map(r => r.mean), a = Math.min(...ps) - .03, span = Math.max(Math.max(...ps) - a, .15) * 1.32;
+  let lo = Math.min(...ms), hi = Math.max(...ms); const pad = (hi - lo || 1) * .1; lo -= pad; hi += pad;
+  const x = p => L + (Math.log10(p) - a) / span * (W - L - Rr), y = v => T + (hi - v) / (hi - lo) * (H - T - B), s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  for (const v of ticks(lo, hi)) { S(s, "line", {x1: L, x2: W - Rr, y1: y(v), y2: y(v), stroke: "var(--line)"}); S(s, "text", {x: L - 6, y: y(v) + 4, "text-anchor": "end"}, tickText(v)); }
+  let last = -99; for (const e of [2, 3, 4, 5, 6]) for (const c of [1, 1.5, 2, 3, 4, 5, 6, 7, 8, 9]) { const v = c * 10 ** e, px = x(v); if (px >= L && px <= W - Rr && px - last > 34) { S(s, "text", {x: px, y: H - 20, "text-anchor": "middle"}, tickText(v)); last = px; } }
+  S(s, "text", {x: (L + W - Rr) / 2, y: H - 4, "text-anchor": "middle"}, "first prompt, tokens (log scale)");
+  const pts = rows.map(r => ({r, x: x(r.prompt), y: y(r.mean)})).sort((p, q) => p.y - q.y), placed = [];
+  for (const p of pts) { const w = p.r.f.length * 6.1; let ly = p.y; const clash = () => placed.find(o => Math.abs(o.ly - ly) < 12 && p.x + 8 < o.x1 && o.x0 < p.x + 8 + w); for (let n = 0, o; n < 20 && (o = clash()); n++) ly = o.ly + 12.1; placed.push({ly, x0: p.x + 8, x1: p.x + 8 + w}); p.ly = Math.min(ly, H - B + 4); }
+  for (const p of pts) { const color = p.r.f === D.original ? "var(--ink)" : "var(--accent)"; if (Math.abs(p.ly - p.y) > 5) S(s, "line", {x1: p.x, y1: p.y, x2: p.x + 7, y2: p.ly, stroke: "var(--other)"});
+    S(s, "text", {x: p.x + 9, y: p.ly + 4, class: "k"}, p.r.f); S(s, "circle", {cx: p.x, cy: p.y, r: 5, fill: color, stroke: "var(--bg)", "stroke-width": 1.5}); hover(S(s, "circle", {cx: p.x, cy: p.y, r: 12, fill: "transparent"}), p.r.f, [[fmt(p.r.mean), "mean best reward"], [fmt(p.r.prompt), "tokens in the first prompt"]]); }
+  return s;
+}
+function dataTable(task) {
+  const out = el("div");
+  for (const m of D.models) { const rows = D.formats.map(f => ({f, ...row(task, m, f)})).filter(r => has(r.mean)); if (!rows.length) continue;
+    const t = el("table", {class: "data"}, el("tr", {}, ...["description", "runs", "best, mean ± std", "against original", "p", "last-10 mean", "failed", "first prompt", "input / run", "output / run"].map(h => el("th", {}, h))));
+    for (const r of rows) t.append(el("tr", {}, ...[label(r.f), r.best.length === r.used ? r.used : `${r.best.length} of ${r.used}`, `${fmt(r.mean)} ± ${fmt(r.sd)}`, has(r.diff) ? sign(r.diff) : "–", pval(r.p), fmt(r.last10), r.failed.toFixed(1) + "%", fmt(r.prompt), fmt(r.tokens_in), fmt(r.tokens_out)].map(c => el("td", {}, String(c)))));
+    out.append(el("h3", {style: "margin-top:18px"}, `${m} · iteration ${D.common[task + " " + m]}`), el("div", {class: "wrap"}, t)); }
+  return out.children.length ? out : empty();
+}
+const RESULT = {
+  walk: [["Forward distance", "metres", "final x"]], crab: [["Sideways distance", "metres", "final y"]],
+  crawl: [["Distance under the ceiling", "metres", "distance"], ["Ceiling contact", "% of the time under the ceiling", "contact", 100]], hurdle: [["Hurdle cleared", "%", "cleared"]] };
+function taskPage(task) {
+  const result = RESULT[task].map(([title, unit, , times = 1], i) => section(title, task === "hurdle" ? "Share of runs whose best iteration ends past the hurdle." : "From the best iteration of each run. Dots are runs, the bar is the mean, the line is ± std, dashed is the original's mean.",
+    panels(task, rows => { const get = r => (r.measures?.[i] || []).map(v => v * times); return task === "hurdle" ? bars(rows, r => { const v = get(r); return v.length ? 100 * v.reduce((a, b) => a + b, 0) / v.length : null; }, "of runs cleared the hurdle") : dots(rows, get, unit); })));
+  return [
+    section("Best reward so far", "Mean over the runs. Black (white in dark mode) is the original text, blue the three best descriptions, grey the others. Point at the graph for all values.", panels(task, curves)),
+    section("Best reward of each run", "Dots are runs, the bar is the mean, the line is ± std, dashed is the original's mean.", panels(task, rows => dots(rows, r => r.best, "best reward"))),
+    ...result,
+    section("Failed iterations", "Iterations whose code did not parse or run.", panels(task, rows => bars(rows, r => r.failed, "of iterations failed"))),
+    section("Prompt size and reward", "Whether a longer description pays off.", panels(task, scatter)),
+    section("Table", "p: Welch's t-test against the original, not corrected for the number of comparisons. “8 of 10” runs: the other two have no working iteration yet and are not in the reward columns.", dataTable(task)),
+  ];
+}
+
+function render() {
+  if (!D) return; hideTip();
+  const page = D.tasks.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview", started = D.rows.reduce((s, r) => s + r.started, 0), done = D.rows.reduce((s, r) => s + r.done, 0), planned = D.tasks.length * D.models.length * D.formats.length * D.runs;
+  $("status").textContent = `${done} of ${planned} runs finished, ${started - done} unfinished. Last change ${new Date(D.updated * 1000).toLocaleString()}. ` + (D.finished ? "This is the final update. " : "") +
+    "Descriptions are compared at the same iteration within each task and model, using the runs that reached it.";
+  $("nav").replaceChildren(...["overview", ...D.tasks].map(p => { const a = el("a", {href: "#" + p}, p); if (p === page) a.setAttribute("aria-current", "page"); return a; }));
+  $("view").replaceChildren(...(page === "overview" ? overview() : taskPage(page)));
+}
+async function load() {
+  try { const r = await fetch("data.json?t=" + Date.now()); if (!r.ok) throw Error(r.status); const d = await r.json();
+    if (!D || d.updated !== D.updated) { D = d; R = new Map(D.rows.map(r => [r.task + "|" + r.model + "|" + r.format, r])); render(); } }
+  catch (e) { if (!D) $("status").textContent = "Could not load the data: " + e.message; }
+  if (!D || !D.finished) setTimeout(load, 1000 * (D ? D.interval : 60));
+}
+addEventListener("hashchange", () => { render(); scrollTo(0, 0); }); load();
+</script></body></html>
