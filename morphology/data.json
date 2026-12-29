@@ -1,4 +1,14 @@
-{"tasks": ["walk", "crawl", "crab", "hurdle"], "models": ["gemma4-31b-it", "llama4-scout-17b", "qwen35-397b-a17b", "glm-5-3-flash"], "formats": ["natural_language", "natural_language_full", "raw_model", "condensed_model", "tree", "annotated_tree", "graph", "json", "yaml", "table", "math"], "original": "natural_language", "runs": 10, "iters": 100, "interval": 300, "stopped_h": 3, "finished": false, "common": {"walk gemma4-31b-it": 0, "walk llama4-scout-17b": 0, "walk qwen35-397b-a17b": 0, "walk glm-5-3-flash": 0, "crawl gemma4-31b-it": 0, "crawl llama4-scout-17b": 0, "crawl qwen35-397b-a17b": 0, "crawl glm-5-3-flash": 0, "crab gemma4-31b-it": 0, "crab llama4-scout-17b": 0, "crab qwen35-397b-a17b": 0, "crab glm-5-3-flash": 0, "hurdle gemma4-31b-it": 0, "hurdle llama4-scout-17b": 0, "hurdle qwen35-397b-a17b": 0, "hurdle glm-5-3-flash": 0}, "ranks": {}, "updated": 1798553640,
+{"tasks": ["walk", "crawl", "crab", "hurdle"], "models": ["gemma4-31b-it", "llama4-scout-17b", "qwen35-397b-a17b", "glm-5-3-flash"], "formats": ["natural_language", "natural_language_full", "raw_model", "condensed_model", "tree", "annotated_tree", "graph", "json", "yaml", "table", "math"], "original": "natural_language", "runs": 10, "iters": 100, "interval": 300, "stopped_h": 3, "finished": false, "common": {"walk gemma4-31b-it": 0, "walk llama4-scout-17b": 0, "walk qwen35-397b-a17b": 0, "walk glm-5-3-flash": 0, "crawl gemma4-31b-it": 0, "crawl llama4-scout-17b": 0, "crawl qwen35-397b-a17b": 0, "crawl glm-5-3-flash": 0, "crab gemma4-31b-it": 0, "crab llama4-scout-17b": 0, "crab qwen35-397b-a17b": 0, "crab glm-5-3-flash": 0, "hurdle gemma4-31b-it": 0, "hurdle llama4-scout-17b": 0, "hurdle qwen35-397b-a17b": 0, "hurdle glm-5-3-flash": 0}, "ranks": {}, "updated": 1798553945,
 "rows": [
-
+{"task":"walk","model":"gemma4-31b-it","format":"natural_language","started":3,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"natural_language_full","started":3,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"raw_model","started":3,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"condensed_model","started":3,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"tree","started":3,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"annotated_tree","started":3,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"graph","started":2,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"json","started":2,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"yaml","started":2,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"table","started":2,"done":0,"stopped":0,"iterations":[0,0],"total":0},
+{"task":"walk","model":"gemma4-31b-it","format":"math","started":2,"done":0,"stopped":0,"iterations":[0,0],"total":0}
 ]}
